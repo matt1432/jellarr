@@ -14,7 +14,7 @@
 
   pkg = pkgs.callPackage ../package.nix {};
 
-  runService = {
+  serviceBase = {
     after =
       [
         "network-online.target"
@@ -34,7 +34,7 @@
         # migrations and authenticated ones with 503 until startup completes.
         # A rejected key is left for jellarr itself to report.
         for i in $(seq 1 120); do
-          status=$(${pkgs.curl}/bin/curl -s -o /dev/null -w '%{http_code}' \
+          status=$(${pkgs.curl}/bin/curl -s --max-time 5 -o /dev/null -w '%{http_code}' \
             -H "Authorization: MediaBrowser Token=\"''${JELLARR_API_KEY:-}\"" \
             ${processedConfig.base_url}/System/Configuration || true)
           case "$status" in
@@ -61,9 +61,9 @@ in {
   config = lib.mkMerge [
     (lib.mkIf cfg.enable {
       systemd = {
-        services.jellarr = runService // {description = "Run jellarr (packaged) once";};
+        services.jellarr = serviceBase // {description = "Run jellarr (packaged) once";};
 
-        services.jellarr-activation = lib.mkIf cfg.runOnActivation (lib.recursiveUpdate runService {
+        services.jellarr-activation = lib.mkIf cfg.runOnActivation (lib.recursiveUpdate serviceBase {
           description = "Run jellarr at boot and when its configuration changes";
           serviceConfig = {
             RemainAfterExit = true;
