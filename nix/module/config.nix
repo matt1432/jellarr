@@ -34,8 +34,16 @@ in {
               install -D -m 0644 ${configFile} ${cfg.dataDir}/config/config.yml
               chown ${cfg.user}:${cfg.group} ${cfg.dataDir}/config/config.yml
 
+              # Jellyfin answers public endpoints from a temporary server during
+              # migrations and authenticated ones with 503 until startup completes.
+              # A rejected key is left for jellarr itself to report.
               for i in $(seq 1 120); do
-                ${pkgs.curl}/bin/curl -sf ${processedConfig.base_url}/System/Info/Public >/dev/null && exit 0
+                status=$(${pkgs.curl}/bin/curl -s -o /dev/null -w '%{http_code}' \
+                  -H "Authorization: MediaBrowser Token=\"''${JELLARR_API_KEY:-}\"" \
+                  ${processedConfig.base_url}/System/Configuration || true)
+                case "$status" in
+                  200 | 401 | 403) exit 0 ;;
+                esac
                 sleep 1
               done
 
