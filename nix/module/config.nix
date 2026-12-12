@@ -24,6 +24,7 @@ in {
             ]
             ++ lib.optional bootstrapEnabled "jellarr-api-key-bootstrap.service";
           description = "Run jellarr (packaged) once";
+          requires = lib.optional bootstrapEnabled "jellarr-api-key-bootstrap.service";
           preStart = let
             configFile = pkgs.writeText "jellarr-config.yml" (pkgs.lib.generators.toYAML {} processedConfig);
           in
@@ -116,12 +117,20 @@ in {
               sleep 1
             done
 
+            # Empty output also covers a database Jellyfin hasn't finished migrating
+            if sqlite3 -readonly -cmd '.timeout 5000' "$DB" \
+              "SELECT 1 FROM ApiKeys WHERE AccessToken='$API_KEY' LIMIT 1;" 2>/dev/null | grep -q 1; then
+              echo "API key already present, nothing to do"
+              exit 0
+            fi
+
             systemctl stop ${bootstrapCfg.jellyfinService}
 
             sleep 10
 
             sqlite3 "$DB" <<SQL
             BEGIN IMMEDIATE;
+            UPDATE ApiKeys SET AccessToken='$API_KEY' WHERE Name='$API_KEY_NAME';
             INSERT INTO ApiKeys (AccessToken, Name, DateCreated, DateLastActivity)
             SELECT '$API_KEY', '$API_KEY_NAME', datetime('now'), datetime('now')
             WHERE NOT EXISTS (SELECT 1 FROM ApiKeys WHERE Name='$API_KEY_NAME');
@@ -131,10 +140,10 @@ in {
             systemctl start ${bootstrapCfg.jellyfinService}
           '';
         serviceConfig = {
+          TimeoutStartSec = "5min";
           Type = "oneshot";
           User = "root";
         };
-        wantedBy = ["multi-user.target"];
       };
     })
   ];

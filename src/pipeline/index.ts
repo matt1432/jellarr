@@ -77,8 +77,7 @@ export async function runPipeline(path: string): Promise<void> {
   let currentVirtualFolders: VirtualFolderInfoSchema[] | undefined;
 
   const updatedServerConfigurationSchema:
-    | ServerConfigurationSchema
-    | undefined = calculateSystemDiff(
+    ServerConfigurationSchema | undefined = calculateSystemDiff(
     currentServerConfigurationSchema,
     cfg.system,
   );
@@ -222,14 +221,14 @@ export async function runPipeline(path: string): Promise<void> {
     }
 
     const pluginConfigurationsToUpdate:
-      | Map<string, BasePluginConfigurationSchema>
-      | undefined = calculatePluginConfigurationsDiff(
-      await getPluginConfigurationSchemaByName(
-        jellyfinClient,
-        installedPlugins,
-      ),
-      cfg.plugins,
-    );
+      Map<string, BasePluginConfigurationSchema> | undefined =
+      calculatePluginConfigurationsDiff(
+        await getPluginConfigurationSchemaByName(
+          jellyfinClient,
+          installedPlugins,
+        ),
+        cfg.plugins,
+      );
 
     if (pluginConfigurationsToUpdate) {
       console.log("→ updating plugin configurations");

@@ -13,13 +13,11 @@ import { withoutUndefined } from "../lib/objects";
 export function toPluginRepositorySchemas(
   inRepos: PluginRepositoryConfig[],
 ): PluginRepositorySchema[] {
-  return inRepos.map(
-    (r: PluginRepositoryConfig): PluginRepositorySchema => ({
-      Name: r.name,
-      Url: r.url,
-      Enabled: r.enabled,
-    }),
-  );
+  return inRepos.map((r: PluginRepositoryConfig): PluginRepositorySchema => ({
+    Name: r.name,
+    Url: r.url,
+    Enabled: r.enabled,
+  }));
 }
 
 export function toTrickplayOptionsSchema(
