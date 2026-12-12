@@ -7,6 +7,7 @@
   cfg = config.services.jellarr;
   bootstrapCfg = cfg.bootstrap;
   bootstrapEnabled = cfg.enable && bootstrapCfg.enable;
+  bootstrapUnits = lib.optional bootstrapEnabled "jellarr-api-key-bootstrap.service";
 
   types = import ./types {inherit lib;};
   processedConfig = types.root.mkConfig cfg.config;
@@ -22,9 +23,9 @@ in {
               "network-online.target"
               "systemd-tmpfiles-setup.service"
             ]
-            ++ lib.optional bootstrapEnabled "jellarr-api-key-bootstrap.service";
+            ++ bootstrapUnits;
           description = "Run jellarr (packaged) once";
-          requires = lib.optional bootstrapEnabled "jellarr-api-key-bootstrap.service";
+          requires = bootstrapUnits;
           preStart = let
             configFile = pkgs.writeText "jellarr-config.yml" (pkgs.lib.generators.toYAML {} processedConfig);
           in
@@ -113,31 +114,36 @@ in {
             API_KEY=$(cat ${bootstrapCfg.apiKeyFile} | tr -d '[:space:]')
             API_KEY_NAME="${bootstrapCfg.apiKeyName}"
 
-            until [ -e "$DB" ]; do
+            query() {
+              sqlite3 -readonly -cmd '.timeout 5000' "$DB" "$1" 2>/dev/null
+            }
+
+            # The database file appears before Jellyfin's migrations create ApiKeys
+            until query "SELECT 1 FROM ApiKeys LIMIT 0;"; do
               sleep 1
             done
 
-            # Empty output also covers a database Jellyfin hasn't finished migrating
-            if sqlite3 -readonly -cmd '.timeout 5000' "$DB" \
-              "SELECT 1 FROM ApiKeys WHERE AccessToken='$API_KEY' LIMIT 1;" 2>/dev/null | grep -q 1; then
+            # A failed read falls through to the write path rather than skipping it
+            PRESENT=$(query "SELECT 1 FROM ApiKeys WHERE AccessToken='$API_KEY' LIMIT 1;" || true)
+            if [ "$PRESENT" = 1 ]; then
               echo "API key already present, nothing to do"
               exit 0
             fi
 
             systemctl stop ${bootstrapCfg.jellyfinService}
+            trap 'systemctl start ${bootstrapCfg.jellyfinService}' EXIT
 
             sleep 10
 
             sqlite3 "$DB" <<SQL
             BEGIN IMMEDIATE;
-            UPDATE ApiKeys SET AccessToken='$API_KEY' WHERE Name='$API_KEY_NAME';
+            UPDATE ApiKeys SET AccessToken='$API_KEY'
+            WHERE rowid = (SELECT rowid FROM ApiKeys WHERE Name='$API_KEY_NAME' LIMIT 1);
             INSERT INTO ApiKeys (AccessToken, Name, DateCreated, DateLastActivity)
             SELECT '$API_KEY', '$API_KEY_NAME', datetime('now'), datetime('now')
             WHERE NOT EXISTS (SELECT 1 FROM ApiKeys WHERE Name='$API_KEY_NAME');
             COMMIT;
             SQL
-
-            systemctl start ${bootstrapCfg.jellyfinService}
           '';
         serviceConfig = {
           TimeoutStartSec = "5min";
