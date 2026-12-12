@@ -19,11 +19,8 @@ def wait_for_bootstrap(server):
     print("=== Starting the VM / Server ===")
     server.start()
 
-    print("=== Waiting for API key bootstrap service ===")
-    # wait_until_succeeds handles the case where the oneshot service already completed
-    server.wait_until_succeeds(
-        "systemctl show jellarr-api-key-bootstrap.service --property=ExecMainStatus | grep -q 'ExecMainStatus=0'"
-    )
+    print("=== Running API key bootstrap service ===")
+    server.succeed("systemctl start jellarr-api-key-bootstrap.service")
     print("✓ Bootstrap service completed successfully")
 
     # Jellyfin was restarted by bootstrap, wait for it
