@@ -85,10 +85,20 @@ in {
       type = lib.types.str;
     };
 
+    runOnActivation = lib.mkOption {
+      default = false;
+      description = ''
+        Whether to also run jellarr at boot, without delaying boot, and on
+        every `nixos-rebuild switch` that changes its configuration, with the
+        switch waiting for the run and failing if it fails.
+      '';
+      type = lib.types.bool;
+    };
+
     schedule = lib.mkOption {
       default = "daily";
-      description = "Run interval for the timer.";
-      type = lib.types.str;
+      description = "Run interval for the timer, or `null` for no timer.";
+      type = lib.types.nullOr lib.types.str;
     };
 
     user = lib.mkOption {

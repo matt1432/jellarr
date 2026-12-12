@@ -1,5 +1,5 @@
 {pkgs}: let
-  tests = ["bootstrap" "sanity"];
+  tests = ["activation" "bootstrap" "sanity"];
 in
   builtins.listToAttrs (map (name: {
       inherit name;

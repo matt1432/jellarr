@@ -1,10 +1,14 @@
 #!/usr/bin/env node
 import { Command, Option } from "commander";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { runPipeline } from "../pipeline";
 import { runDump } from "../dump";
+import { withRunLock } from "../lib/run-lock";
 
 interface ApplyOptions {
   configFile: string;
+  lockFile: string;
 }
 
 interface DumpOptions {
@@ -25,8 +29,13 @@ program
       "config/config.yml",
     ),
   )
+  .addOption(
+    new Option("--lockFile <path>", "path to the run lock")
+      .env("JELLARR_LOCK_FILE")
+      .default(join(tmpdir(), "jellarr.lock")),
+  )
   .action(async (opts: ApplyOptions): Promise<void> => {
-    await runPipeline(opts.configFile);
+    await withRunLock(opts.lockFile, () => runPipeline(opts.configFile));
     console.log("✅ jellarr apply complete");
   });
 

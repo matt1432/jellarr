@@ -149,6 +149,35 @@ JELLARR_API_KEY=your_api_key node jellarr-v0.0.2.cjs --configFile path/to/config
 
 **Note:** Requires Node.js 24+ installed on your system.
 
+### When the NixOS Module Runs Jellarr
+
+By default the module runs jellarr once a day through a timer. Two options
+change that:
+
+- `schedule`: the timer's `OnCalendar` value, or `null` for no timer
+- `runOnActivation`: also run jellarr at boot and on every
+  `nixos-rebuild switch` that changes its configuration
+
+```nix
+services.jellarr = {
+  schedule = null;
+  runOnActivation = true;
+};
+```
+
+With `runOnActivation`, boot never waits for jellarr. A switch that changes the
+configuration waits for the run and fails if jellarr fails. After a failed run,
+the next switch that changes the configuration runs jellarr again without
+waiting for it. The first switch that enables the option does not wait either.
+
+### Only One Run at a Time
+
+`apply` holds a lock for the whole run, and a second `apply` waits for the first
+to finish. The lock is `jellarr.lock` in the OS temp directory (`/tmp` on
+Linux), so every run on a host shares it, including the NixOS services. Move it
+with `--lockFile` or `JELLARR_LOCK_FILE`. If a run is killed, its lock is taken
+over after about ten seconds. `dump` does not take the lock.
+
 ---
 
 ## Export Existing Configuration (Experimental)
