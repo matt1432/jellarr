@@ -13,56 +13,65 @@
   processedConfig = types.root.mkConfig cfg.config;
 
   pkg = pkgs.callPackage ../package.nix {};
+
+  runService = {
+    after =
+      [
+        "network-online.target"
+        "systemd-tmpfiles-setup.service"
+      ]
+      ++ bootstrapUnits;
+    requires = bootstrapUnits;
+    preStart = let
+      configFile = pkgs.writeText "jellarr-config.yml" (pkgs.lib.generators.toYAML {} processedConfig);
+    in
+      # sh
+      ''
+        install -D -m 0644 ${configFile} ${cfg.dataDir}/config/config.yml
+        chown ${cfg.user}:${cfg.group} ${cfg.dataDir}/config/config.yml
+
+        # Jellyfin answers public endpoints from a temporary server during
+        # migrations and authenticated ones with 503 until startup completes.
+        # A rejected key is left for jellarr itself to report.
+        for i in $(seq 1 120); do
+          status=$(${pkgs.curl}/bin/curl -s -o /dev/null -w '%{http_code}' \
+            -H "Authorization: MediaBrowser Token=\"''${JELLARR_API_KEY:-}\"" \
+            ${processedConfig.base_url}/System/Configuration || true)
+          case "$status" in
+            200 | 401 | 403) exit 0 ;;
+          esac
+          sleep 1
+        done
+
+        echo "Jellyfin not running or not ready at ${processedConfig.base_url}"
+
+        exit 1
+      '';
+    serviceConfig = {
+      EnvironmentFile = lib.optional (cfg.environmentFile != null) cfg.environmentFile;
+      ExecStart = lib.getExe pkg;
+      Group = cfg.group;
+      Type = "oneshot";
+      User = cfg.user;
+      WorkingDirectory = cfg.dataDir;
+    };
+    wants = ["network-online.target"];
+  };
 in {
   config = lib.mkMerge [
     (lib.mkIf cfg.enable {
       systemd = {
-        services.jellarr = {
-          after =
-            [
-              "network-online.target"
-              "systemd-tmpfiles-setup.service"
-            ]
-            ++ bootstrapUnits;
-          description = "Run jellarr (packaged) once";
-          requires = bootstrapUnits;
-          preStart = let
-            configFile = pkgs.writeText "jellarr-config.yml" (pkgs.lib.generators.toYAML {} processedConfig);
-          in
-            # sh
-            ''
-              install -D -m 0644 ${configFile} ${cfg.dataDir}/config/config.yml
-              chown ${cfg.user}:${cfg.group} ${cfg.dataDir}/config/config.yml
+        services.jellarr = runService // {description = "Run jellarr (packaged) once";};
 
-              # Jellyfin answers public endpoints from a temporary server during
-              # migrations and authenticated ones with 503 until startup completes.
-              # A rejected key is left for jellarr itself to report.
-              for i in $(seq 1 120); do
-                status=$(${pkgs.curl}/bin/curl -s -o /dev/null -w '%{http_code}' \
-                  -H "Authorization: MediaBrowser Token=\"''${JELLARR_API_KEY:-}\"" \
-                  ${processedConfig.base_url}/System/Configuration || true)
-                case "$status" in
-                  200 | 401 | 403) exit 0 ;;
-                esac
-                sleep 1
-              done
-
-              echo "Jellyfin not running or not ready at ${processedConfig.base_url}"
-
-              exit 1
-            '';
+        services.jellarr-activation = lib.mkIf cfg.runOnActivation (lib.recursiveUpdate runService {
+          description = "Run jellarr at boot and when its configuration changes";
           serviceConfig = {
-            EnvironmentFile = lib.optional (cfg.environmentFile != null) cfg.environmentFile;
-            ExecStart = lib.getExe pkg;
-            Group = cfg.group;
-            Type = "oneshot";
-            User = cfg.user;
-            WorkingDirectory = cfg.dataDir;
+            RemainAfterExit = true;
+            TimeoutStartSec = "15min";
           };
-          wants = ["network-online.target"];
-        };
+        });
 
-        timers.jellarr = {
+        timers.jellarr = lib.mkIf (cfg.schedule != null) {
           description = "Schedule jellarr run";
           partOf = ["jellarr.service"];
           timerConfig = {
@@ -70,6 +79,15 @@ in {
             Persistent = true;
             RandomizedDelaySec = "5m";
           };
+          wantedBy = ["timers.target"];
+        };
+
+        timers.jellarr-activation = lib.mkIf cfg.runOnActivation {
+          description = "Run jellarr at boot without delaying it";
+          # Switches skip a failed service, but restarting this timer fires it
+          # again, since OnActiveSec counts from each activation of the timer
+          restartTriggers = [config.systemd.units."jellarr-activation.service".unit];
+          timerConfig.OnActiveSec = "0";
           wantedBy = ["timers.target"];
         };
 
