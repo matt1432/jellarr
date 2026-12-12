@@ -32,10 +32,20 @@ function exitsWithin(child: ChildProcess, ms: number): Promise<boolean> {
   });
 }
 
+interface LockWait {
+  exitedWhileHeld: boolean;
+  exitedAfterRelease: boolean;
+}
+
+const waitedForRelease: LockWait = {
+  exitedWhileHeld: false,
+  exitedAfterRelease: true,
+};
+
 async function waitsWhileHeld(
   lockFile: string,
   start: () => ChildProcess,
-): Promise<{ exitedWhileHeld: boolean; exitedAfterRelease: boolean }> {
+): Promise<LockWait> {
   let child!: ChildProcess;
   const exitedWhileHeld: boolean = await withRunLock(lockFile, () => {
     child = start();
@@ -70,22 +80,18 @@ describe("cli run lock", () => {
     const lockFile: string = join(dir, "flag.lock");
 
     // Act
-    const result: { exitedWhileHeld: boolean; exitedAfterRelease: boolean } =
-      await waitsWhileHeld(lockFile, () =>
-        runCli([
-          "apply",
-          "--configFile",
-          join(dir, "missing.yml"),
-          "--lockFile",
-          lockFile,
-        ]),
-      );
+    const result: LockWait = await waitsWhileHeld(lockFile, () =>
+      runCli([
+        "apply",
+        "--configFile",
+        join(dir, "missing.yml"),
+        "--lockFile",
+        lockFile,
+      ]),
+    );
 
     // Assert
-    expect(result).toEqual({
-      exitedWhileHeld: false,
-      exitedAfterRelease: true,
-    });
+    expect(result).toEqual(waitedForRelease);
   }, 15000);
 
   it("should make apply wait for the lock given by JELLARR_LOCK_FILE", async () => {
@@ -93,41 +99,34 @@ describe("cli run lock", () => {
     const lockFile: string = join(dir, "env.lock");
 
     // Act
-    const result: { exitedWhileHeld: boolean; exitedAfterRelease: boolean } =
-      await waitsWhileHeld(lockFile, () =>
-        runCli(
-          ["apply", "--configFile", join(dir, "missing.yml")],
-          Object.fromEntries([["JELLARR_LOCK_FILE", lockFile]]),
-        ),
-      );
+    const result: LockWait = await waitsWhileHeld(lockFile, () =>
+      runCli(
+        ["apply", "--configFile", join(dir, "missing.yml")],
+        Object.fromEntries([["JELLARR_LOCK_FILE", lockFile]]),
+      ),
+    );
 
     // Assert
-    expect(result).toEqual({
-      exitedWhileHeld: false,
-      exitedAfterRelease: true,
-    });
+    expect(result).toEqual(waitedForRelease);
   }, 15000);
 
   it("should make apply wait for jellarr.lock in the temp directory by default", async () => {
     // Act
-    const result: { exitedWhileHeld: boolean; exitedAfterRelease: boolean } =
-      await waitsWhileHeld(join(dir, "jellarr.lock"), () =>
-        runCli(["apply", "--configFile", join(dir, "missing.yml")]),
-      );
+    const result: LockWait = await waitsWhileHeld(
+      join(dir, "jellarr.lock"),
+      () => runCli(["apply", "--configFile", join(dir, "missing.yml")]),
+    );
 
     // Assert
-    expect(result).toEqual({
-      exitedWhileHeld: false,
-      exitedAfterRelease: true,
-    });
+    expect(result).toEqual(waitedForRelease);
   }, 15000);
 
   it("should not make dump wait for the lock", async () => {
     // Act
-    const result: { exitedWhileHeld: boolean; exitedAfterRelease: boolean } =
-      await waitsWhileHeld(join(dir, "jellarr.lock"), () =>
-        runCli(["dump", "--baseUrl", "http://127.0.0.1:1"]),
-      );
+    const result: LockWait = await waitsWhileHeld(
+      join(dir, "jellarr.lock"),
+      () => runCli(["dump", "--baseUrl", "http://127.0.0.1:1"]),
+    );
 
     // Assert
     expect(result.exitedWhileHeld).toBe(true);

@@ -178,6 +178,11 @@ Linux), so every run on a host shares it, including the NixOS services. Move it
 with `--lockFile` or `JELLARR_LOCK_FILE`. If a run is killed, its lock is taken
 over after about ten seconds. `dump` does not take the lock.
 
+The sticky `/tmp` only lets a killed run's own user, or root, take over its
+lock. A run killed as one non-root user therefore blocks other users' runs,
+including the `jellarr` service, until that user or root runs jellarr again or
+the lock is removed by hand.
+
 ---
 
 ## Export Existing Configuration (Experimental)

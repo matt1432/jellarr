@@ -61,11 +61,12 @@ def test_switch_fails_when_jellarr_fails(server):
 def test_switch_after_a_failure_reruns_jellarr(server):
     switch_to(server, "fixed")
 
+    # The recovery run happens after the switch returns
     for _ in range(60):
-        if server_name(server) == "Jelly C":
+        name = server_name(server)
+        if name == "Jelly C":
             break
         time.sleep(2)
-    name = server_name(server)
     assert name == "Jelly C", f"expected 'Jelly C' after recovering, got {name!r}"
     print("✓ switch after a failure re-runs jellarr")
 
