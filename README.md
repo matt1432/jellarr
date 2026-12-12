@@ -452,12 +452,14 @@ Jellyfin's database:
 
 **How it works:**
 
-1. The `jellarr-api-key-bootstrap` systemd service runs after Jellyfin starts
-2. It waits for Jellyfin's database to exist
-3. If the API key doesn't already exist, it stops Jellyfin, inserts the key into
-   the SQLite database, and restarts Jellyfin
-4. The `jellarr` service has `After=jellarr-api-key-bootstrap.service`, ensuring
-   proper ordering
+1. The `jellarr` service has `Requires=` and `After=` on
+   `jellarr-api-key-bootstrap.service`, so the bootstrap runs before every
+   jellarr run and never at boot on its own
+2. The bootstrap waits for Jellyfin's database to have its `ApiKeys` table,
+   failing after 5 minutes
+3. If the key is already in the database, it exits without touching Jellyfin
+4. Otherwise it stops Jellyfin, writes the key to the row named `apiKeyName` (or
+   inserts one), and starts Jellyfin again, even if the write fails
 
 **Important notes:**
 
@@ -465,7 +467,8 @@ Jellyfin's database:
   requires direct access to Jellyfin's database file
 - The bootstrap service runs as `root` (required for stopping/starting Jellyfin
   and writing to the database)
-- The insertion is idempotent - if a key with the same name exists, it skips
+- Changing the key in `apiKeyFile` replaces the token of the existing key, and a
+  key revoked in Jellyfin is restored on the next jellarr run
 - For deployments where Jellarr runs on a **different host** than Jellyfin, you
   must provision the API key manually (via Jellyfin's web UI or a separate
   script) and provide it via `environmentFile`
